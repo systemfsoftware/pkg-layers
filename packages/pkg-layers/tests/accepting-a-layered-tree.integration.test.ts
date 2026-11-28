@@ -1,12 +1,12 @@
 import { NodeFileSystem } from '@effect/platform-node-shared'
-import { Effect, Layer, Path } from 'effect'
+import { Effect, Path } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { passLines, runCheck } from '../src/cli.ts'
 
 const tree = new URL('./__fixtures__/layered-tree', import.meta.url).pathname
 
 const withLiveFs = <A, E>(effect: Effect.Effect<A, E, import('effect').FileSystem.FileSystem | Path.Path>) =>
-  Effect.runPromise(Effect.provide(effect, Layer.mergeAll(NodeFileSystem.layer, Path.layer)))
+  Effect.runPromise(Effect.provide(effect, [NodeFileSystem.layer, Path.layer]))
 
 describe('Accepting a layered tree', () => {
   it('passes and reports a cross-layer devDependency as reported only', async () => {

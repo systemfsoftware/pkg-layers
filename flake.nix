@@ -48,25 +48,23 @@
             root = ./.;
             fileset = lib.fileset.unions [
               ./package.json
+              ./pnpm-workspace.yaml
               ./pnpm-lock.yaml
-              ./tsconfig.json
-              ./.oxlintrc.json
-              ./bin
-              ./src
+              ./packages/pkg-layers/package.json
+              ./packages/pkg-layers/tsconfig.json
+              ./packages/pkg-layers/oxlint.config.ts
+              ./packages/pkg-layers/bin
+              ./packages/pkg-layers/src
             ];
           };
           testSrc = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
+              ./.gitignore
               ./package.json
+              ./pnpm-workspace.yaml
               ./pnpm-lock.yaml
-              ./tsconfig.json
-              ./.oxlintrc.json
-              ./bin
-              ./src
-              ./tests
-              ./vitest.config.ts
-              ./vitest.bin.config.ts
+              ./packages/pkg-layers
             ];
           };
           mkNodeBuild =
@@ -99,7 +97,7 @@
             pname = "pkg-layers-bundle";
             src = bundleSrc;
             buildPhase = ''
-              bun build bin/pkg-layers.ts --target=bun --outfile=pkg-layers.js
+              bun build packages/pkg-layers/bin/pkg-layers.ts --target=bun --outfile=pkg-layers.js
             '';
             installPhase = ''
               runHook preInstall
@@ -112,10 +110,7 @@
             pname = "pkg-layers-tests";
             src = testSrc;
             buildPhase = ''
-              pnpm lint
-              pnpm typecheck
-              pnpm test
-              pnpm test:bin
+              pnpm check:local
             '';
             installPhase = ''
               runHook preInstall
@@ -141,7 +136,7 @@
           };
           fixtures = pkgs.runCommand "pkg-layers-fixtures" { } ''
             mkdir -p "$out"
-            cp -r ${./tests/__fixtures__}/. "$out"/
+            cp -r ${./packages/pkg-layers/tests/__fixtures__}/. "$out"/
           '';
         in
         {

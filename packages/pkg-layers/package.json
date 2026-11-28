@@ -1,0 +1,36 @@
+{
+  "name": "pkg-layers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Checks a pnpm workspace against pkg-layers.json: one layer per package, no forbidden runtime or peer edge.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "lint": "f=${OXLINT_FORMAT:-${AGENT:+agent}}; effect-tsgo oxlint . --format=${f:-default}",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:bin": "vitest run --config vitest.bin.config.ts",
+    "check:local": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:bin"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "^4.1.7",
+    "@systemfsoftware/effect-cell-types": "^12.2.4",
+    "effect": "^4.1.7",
+    "tinyglobby": "^0.2.17",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@effect/platform-node-shared": "^4.1.7",
+    "@effect/tsgo": "^0.70.0",
+    "@systemfsoftware/effect-schema-law": "6.2.0",
+    "@systemfsoftware/effect-schema-vite": "^3.1.9",
+    "@systemfsoftware/oxlint-config-recommended": "^9.0.3",
+    "@types/node": "^26.6.11",
+    "fast-check": "^4.11.0",
+    "oxlint": "~1.93.0",
+    "oxlint-tsgolint": "7.0.2007",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2"
+  }
+}

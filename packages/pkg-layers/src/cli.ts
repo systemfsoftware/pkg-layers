@@ -1,4 +1,4 @@
-import { Console, Effect, FileSystem, Option, Path, type PlatformError, Result, Runtime, Schema } from 'effect'
+import { Config, Console, Effect, FileSystem, Option, Path, type PlatformError, Runtime, Schema } from 'effect'
 import { CliError, Command, Flag } from 'effect/cli'
 import { decide, type Decision } from './layers/check.ts'
 import {
@@ -30,10 +30,17 @@ const CHECK_EXIT = 'Exit status: 0 when the tree passes; 1 when it is refused (a
 const LIST_EXIT =
   `Exit status: 0 when the map is printed; 1 when pkg-layers.json cannot be read or decoded; ${USAGE_EXIT}.`
 
-const githubActions = (): boolean => process.env.GITHUB_ACTIONS === 'true'
+const githubActions = Config.String('GITHUB_ACTIONS').pipe(
+  Config.withDefault('false'),
+  Config.map((value) => value === 'true'),
+)
 
 const printRefusal = (refused: LayersRefused) =>
-  Console.error(failureLines(refused.findings, githubActions()).join('\n')).pipe(Effect.andThen(Effect.fail(refused)))
+  Effect.gen(function*() {
+    const actions = yield* githubActions
+    yield* Console.error(failureLines({ findings: refused.findings, githubActions: actions }).join('\n'))
+    return yield* refused
+  })
 
 const configRefusal = (reason: string) =>
   new PrintedRefusal({ findings: [MapRefused.make({ path: 'pkg-layers.json', reason })] })
@@ -50,26 +57,30 @@ const readConfig = (root: string) =>
     const doc = yield* decodeConfigText(text, { onExcessProperty: 'error' }).pipe(
       Effect.mapError((error) => configRefusal(error.message)),
     )
-    const unknown = unknownLayerRefs(doc)
-    return unknown.length === 0
+    const missing = unknownLayerRefs(doc)
+    return missing.length === 0
       ? doc
-      : yield* configRefusal(`unknown layer(s) referenced: ${unknown.join(', ')}`)
+      : yield* configRefusal(`unknown layer(s) referenced: ${missing.join(', ')}`)
   })
 
 export type CheckEnv = FileSystem.FileSystem | Path.Path
 
+const refuseWithFindings = (decision: Decision): Effect.Effect<Decision, PrintedRefusal> =>
+  decision.findings.length === 0
+    ? Effect.succeed(decision)
+    : Effect.fail(new PrintedRefusal({ findings: decision.findings }))
+
+const discoverOrRefuse = (root: string) =>
+  discoverWorkspace(root).pipe(
+    Effect.mapError((failure) => new PrintedRefusal({ findings: [failure] })),
+  )
+
 export const runCheck = (root: string): Effect.Effect<Decision, LayersRefused, CheckEnv> =>
   Effect.gen(function*() {
     const config = yield* readConfig(root)
-    const workspace = yield* discoverWorkspace(root).pipe(Effect.result)
-    if (Result.isFailure(workspace)) {
-      return yield* new PrintedRefusal({ findings: [workspace.failure] })
-    }
-    const { manifests, refused } = yield* readManifests(root, workspace.success.dirs)
-    const decision = decide({ config, manifests, refused })
-    return decision.findings.length === 0
-      ? decision
-      : yield* new PrintedRefusal({ findings: decision.findings })
+    const workspace = yield* discoverOrRefuse(root)
+    const { manifests, refused } = yield* readManifests({ root, dirs: workspace.dirs })
+    return yield* refuseWithFindings(decide({ config, manifests, refused }))
   })
 
 const resolveRoot = (root: Option.Option<string>) =>

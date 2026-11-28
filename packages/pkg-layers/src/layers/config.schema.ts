@@ -26,7 +26,7 @@ const decodeDocResult = Schema.decodeUnknownResult(PkgLayersDoc)
 
 export type PkgLayersAcceptance = Result.Result<PkgLayersDoc, Schema.SchemaError>
 
-export const acceptsDoc = (doc: unknown): PkgLayersAcceptance =>
+export const acceptsDoc = (doc: Schema.Json): PkgLayersAcceptance =>
   decodeDocResult(doc, { onExcessProperty: 'error' })
 
 export const unknownLayerRefs = (doc: PkgLayersDoc): readonly string[] => {
@@ -152,4 +152,13 @@ export const toManifest = ({ path, doc }: ManifestFile): Manifest => ({
     ...edges(doc.peerDependencies, 'peerDependencies'),
   ],
   dev: Object.entries(doc.devDependencies).map(([key, specifier]) => installed(key, specifier)),
+})
+
+export const PnpmWorkspaceDoc = Schema.Struct({ packages: Schema.Array(Schema.String) })
+
+export const RootManifestDoc = Schema.Struct({
+  workspaces: Schema.Union([
+    Schema.Array(Schema.String),
+    Schema.Struct({ packages: Schema.Array(Schema.String) }),
+  ]),
 })

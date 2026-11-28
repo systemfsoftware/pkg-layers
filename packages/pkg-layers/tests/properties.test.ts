@@ -1,11 +1,11 @@
-import { Schema } from 'effect'
+import { Result, Schema } from 'effect'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { decide, type Decision } from '../src/layers/check.ts'
 import {
   acceptsDoc,
   type Edge,
-  type Finding,
+  Finding,
   type Manifest,
   ManifestDoc,
   type PkgLayersDoc,
@@ -15,7 +15,7 @@ import {
 
 const LAYERS = ['core', 'harness', 'spec-trace', 'extracted', 'frontend'] as const
 
-const decodeManifest = Schema.decodeUnknownSync(ManifestDoc)
+const decodeManifest = (input: object) => Result.getOrThrow(Schema.decodeUnknownResult(ManifestDoc)(input))
 
 const pkg = (
   name: string,
@@ -38,7 +38,8 @@ const config = (
   packages,
 })
 
-const findingKey = (finding: Finding): string => JSON.stringify(finding)
+const findingKey = (finding: Finding): string =>
+  Result.getOrThrow(Schema.encodeUnknownResult(Schema.fromJsonString(Finding))(finding))
 
 const keysOf = (decision: Decision): readonly string[] => decision.findings.map(findingKey).toSorted()
 
@@ -114,17 +115,23 @@ describe('∀ from-layer, a * target forbids every other layer', () => {
   })
 })
 
+const coreLayer = (allowMissing: boolean): PkgLayersDoc['layers'] => ({
+  core: allowMissing ? { allowMissing: true } : {},
+})
+
+const expectedGoneTags = (allowMissing: boolean): readonly string[] => (allowMissing ? [] : ['MissingPackage'])
+
 describe('∀ layer, allowMissing decides whether an absent package is a finding', () => {
   it('reports MissingPackage only when allowMissing is not true', () => {
     fc.assert(
       fc.property(fc.boolean(), (allowMissing) => {
         const doc: PkgLayersDoc = {
-          layers: { core: allowMissing ? { allowMissing: true } : {} },
+          layers: coreLayer(allowMissing),
           forbid: [],
           packages: { '@f/gone': 'core' },
         }
         const decision = decide({ config: doc, manifests: [], refused: [] })
-        expect(decision.findings.map((finding) => finding._tag)).toEqual(allowMissing ? [] : ['MissingPackage'])
+        expect(decision.findings.map((finding) => finding._tag)).toEqual(expectedGoneTags(allowMissing))
       }),
       { numRuns: 5 },
     )
@@ -145,7 +152,7 @@ describe('∀ document, unknownLayerRefs names exactly the undeclared layers', (
 })
 
 describe('∀ layer document, acceptsDoc agrees with the exact key set', () => {
-  const valid = (layers: readonly string[]): unknown => ({
+  const valid = (layers: readonly string[]) => ({
     layers: Object.fromEntries(layers.map((layer) => [layer, {}])),
     forbid: [],
     packages: {},
@@ -155,7 +162,7 @@ describe('∀ layer document, acceptsDoc agrees with the exact key set', () => {
     fc.assert(
       fc.property(fc.constantFrom(...LAYERS), (layer) => {
         expect(acceptsDoc(valid([layer]))._tag).toBe('Success')
-        const withExtra = { ...(valid([layer]) as Record<string, unknown>), tooling: {} }
+        const withExtra = { ...valid([layer]), tooling: {} }
         expect(acceptsDoc(withExtra)._tag).toBe('Failure')
       }),
       { numRuns: 20 },

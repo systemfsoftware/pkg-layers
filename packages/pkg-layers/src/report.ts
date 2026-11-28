@@ -24,13 +24,13 @@ export const findingMessage = (finding: Finding): string =>
     },
   })
 
-export const failureLines = (findings: readonly Finding[], githubActions: boolean): readonly string[] => [
-  ...findings.map((finding) =>
-    githubActions
+export const failureLines = (input: { readonly findings: readonly Finding[]; readonly githubActions: boolean }): readonly string[] => [
+  ...input.findings.map((finding) =>
+    input.githubActions
       ? `::error title=pkg-layers-${finding._tag}::${findingMessage(finding)}`
       : `${finding._tag}: ${findingMessage(finding)}`
   ),
-  `pkg-layers: ${findings.length} findings`,
+  `pkg-layers: ${input.findings.length} findings`,
 ]
 
 export const passLines = (decision: Decision): readonly string[] => {

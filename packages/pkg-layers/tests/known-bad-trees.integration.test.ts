@@ -1,12 +1,12 @@
 import { NodeFileSystem } from '@effect/platform-node-shared'
-import { Effect, type FileSystem, Layer, Path } from 'effect'
+import { Effect, type FileSystem, Path } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { failureLines, runCheck } from '../src/cli.ts'
 
 const fixtures = new URL('./__fixtures__', import.meta.url).pathname
 
 const withLiveFs = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
-  Effect.runPromise(Effect.provide(effect, Layer.mergeAll(NodeFileSystem.layer, Path.layer)))
+  Effect.runPromise(Effect.provide(effect, [NodeFileSystem.layer, Path.layer]))
 
 const ROWS = [
   { tree: 'map-refused', tag: 'MapRefused', fragment: 'pkg-layers.json' },
@@ -30,7 +30,7 @@ describe('Refusing known-bad layer trees', () => {
     const report = await withLiveFs(
       runCheck(`${fixtures}/${tree}`).pipe(
         Effect.match({
-          onFailure: (refused) => failureLines(refused.findings, false),
+          onFailure: (refused) => failureLines({ findings: refused.findings, githubActions: false }),
           onSuccess: () => [],
         }),
       ),
@@ -46,8 +46,8 @@ describe('Refusing known-bad layer trees', () => {
         Effect.match({ onFailure: (refused) => refused.findings, onSuccess: () => [] }),
       ),
     )
-    expect(failureLines(findings, true)[0]).toContain('::error title=pkg-layers-ForbiddenEdge::')
-    expect(failureLines(findings, false)[0]).toContain('ForbiddenEdge:')
+    expect(failureLines({ findings, githubActions: true })[0]).toContain('::error title=pkg-layers-ForbiddenEdge::')
+    expect(failureLines({ findings, githubActions: false })[0]).toContain('ForbiddenEdge:')
   })
 })
 

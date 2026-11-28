@@ -25,7 +25,7 @@ Startup: confirm the working directory and the active task.
 | ------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | **Evaluator** | `nix/sandbox.nix`, `scripts/sandbox-conformance.sh`, `.github/` | Own commit; the gate is observed red before and green after.           |
 | **Doctrine**  | this file, `CLAUDE.md`, `README.md`, `repos/constitution/`      | Editable, but never an input to a gate.                                |
-| **Editable**  | `src/`, `tests/`, `bin/`, `flake.nix`, `package.json`           | Edit freely.                                                           |
+| **Editable**  | `packages/*/`, `flake.nix`, the root `package.json`             | Edit freely.                                                           |
 
 ## Rules — Must Hold At Done
 
@@ -41,7 +41,7 @@ Startup: confirm the working directory and the active task.
 ## Verification Commands
 
 ```bash
-pnpm check:local   # lint, typecheck, unit + bin tests
+pnpm check:local   # every package: lint, typecheck, unit + bin tests
 nix flake check    # builds the bundle, the wrappers, the probes; runs the tests
 bash scripts/sandbox-conformance.sh "$(nix eval --raw --impure --expr builtins.currentSystem)"
 ```
@@ -50,9 +50,7 @@ bash scripts/sandbox-conformance.sh "$(nix eval --raw --impure --expr builtins.c
 
 | Path        | What it holds                                                        |
 | ----------- | -------------------------------------------------------------------- |
-| `src/`      | CLI, the schema, workspace discovery and the pure `decide`           |
-| `bin/`      | the Bun entrypoint                                                   |
-| `tests/`    | fixture-tree integration tests, the bin status test and property laws |
+| `packages/pkg-layers/` | the checker: `src/` (CLI, schema, workspace discovery, the pure `decide`), `bin/` (Bun entrypoint), `tests/` (fixture trees, bin status test, property laws) |
 | `nix/`      | the sandbox builder and the conformance probe                        |
 | `scripts/`  | the conformance driver                                               |
 | `.github/`  | CI: check, sandbox conformance, Nix cache push                       |
