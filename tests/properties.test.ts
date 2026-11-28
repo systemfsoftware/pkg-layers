@@ -153,10 +153,10 @@ describe('∀ layer document, acceptsDoc agrees with the exact key set', () => {
 
   it('accepts a well-formed document and rejects any extra top-level key', () => {
     fc.assert(
-      fc.property(fc.constantFrom(...LAYERS), fc.boolean(), (layer, extra) => {
+      fc.property(fc.constantFrom(...LAYERS), (layer) => {
         expect(acceptsDoc(valid([layer]))._tag).toBe('Success')
         const withExtra = { ...(valid([layer]) as Record<string, unknown>), tooling: {} }
-        expect(acceptsDoc(withExtra)._tag).toBe(extra ? 'Failure' : 'Failure')
+        expect(acceptsDoc(withExtra)._tag).toBe('Failure')
       }),
       { numRuns: 20 },
     )
