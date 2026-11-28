@@ -83,7 +83,7 @@
               prePnpmInstall = mitmReplay;
               nativeBuildInputs = [
                 pkgs.pnpm_12
-                pkgs.nodejs_24
+                pkgs.nodejs_26
                 pkgs.bun
                 ipl.iplConfigHook
               ];
@@ -179,7 +179,7 @@
         default = pkgs.mkShell {
           packages = [
             pkgs.bun
-            pkgs.nodejs_24
+            pkgs.nodejs_26
             pkgs.pnpm_12
             pkgs.oxlint
             pkgs.bubblewrap
