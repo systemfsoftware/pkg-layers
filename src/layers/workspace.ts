@@ -75,7 +75,7 @@ export const discoverWorkspace = (root: string): Effect.Effect<Workspace, Worksp
     const path = yield* Path.Path
     const patterns = yield* readPatterns(root)
     const matched = yield* Effect.tryPromise({
-      try: () => glob([...patterns], { cwd: root, onlyDirectories: true, absolute: false, dot: true }),
+      try: () => glob([...patterns], { cwd: root, onlyDirectories: true, absolute: false, dot: true, ignore: ['**/node_modules/**', '**/.git/**'] }),
       catch: (error) => refused(root, `globs did not expand: ${String(error)}`),
     })
     const dirs = yield* Effect.forEach(
