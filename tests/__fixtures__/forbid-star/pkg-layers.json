@@ -1,0 +1,5 @@
+{
+  "layers": { "a": {}, "b": {}, "c": {} },
+  "forbid": [ { "from": "a", "to": "*" } ],
+  "packages": { "@f/a": "a", "@f/b": "b" }
+}
