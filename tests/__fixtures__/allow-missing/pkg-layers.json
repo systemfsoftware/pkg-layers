@@ -1,0 +1,5 @@
+{
+  "layers": { "core": {}, "extracted": { "allowMissing": true } },
+  "forbid": [ { "from": "core", "to": ["extracted"] } ],
+  "packages": { "@f/core": "core", "@f/gone": "extracted" }
+}

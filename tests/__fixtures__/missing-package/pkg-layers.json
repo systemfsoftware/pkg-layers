@@ -1,0 +1,5 @@
+{
+  "layers": { "core": {} },
+  "forbid": [],
+  "packages": { "@f/gone": "core" }
+}

@@ -1,0 +1,9 @@
+{
+  "layers": { "core": {}, "harness": {}, "spec-trace": {}, "extracted": { "allowMissing": true }, "frontend": { "allowMissing": true } },
+  "forbid": [
+    { "from": "core", "to": ["harness", "spec-trace", "extracted", "frontend"], "transitive": true },
+    { "from": "harness", "to": ["core", "spec-trace", "extracted"] },
+    { "from": "spec-trace", "to": ["extracted"] }
+  ],
+  "packages": { "@f/core": "core", "@f/harness": "harness", "@f/app": "frontend" }
+}
