@@ -1,18 +1,27 @@
-import { Config, Console, Effect, FileSystem, Option, Path, type PlatformError, Runtime, Schema } from 'effect'
-import { CliError, Command, Flag } from 'effect/cli'
+import { Cause, Context, Effect, Exit, FileSystem, Layer, Match, Option, Path, type PlatformError, Runtime, Schema } from 'effect'
+import { CliError, CliOutput, Command, Flag } from 'effect/cli'
 import { decide, type Decision } from './layers/check.ts'
-import {
-  LayersRefused,
-  MapRefused,
-  PkgLayersDoc,
-  unknownLayerRefs,
-} from './layers/config.schema.ts'
-
+import { LayersRefused, MapRefused, PkgLayersDoc, unknownLayerRefs } from './layers/config.schema.ts'
 import { assignments } from './layers/list.ts'
 import { discoverWorkspace, readManifests } from './layers/workspace.ts'
 import { failureLines, listJson, listLines, passLines } from './report.ts'
 
-export { failureLines, LayersRefused, passLines }
+export interface RunInput {
+  readonly argv: ReadonlyArray<string>
+  readonly cwd: string
+  readonly githubActions: boolean
+}
+
+export interface RunOutput {
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
+class Output extends Context.Service<Output, {
+  readonly stdout: (text: string) => Effect.Effect<void>
+  readonly stderr: (text: string) => Effect.Effect<void>
+}>()('pkg-layers/Output') {}
 
 class PrintedRefusal extends LayersRefused {
   override readonly [Runtime.errorReported] = false
@@ -20,6 +29,7 @@ class PrintedRefusal extends LayersRefused {
 
 class UsageRefused extends CliError.ShowHelp {
   override readonly [Runtime.errorExitCode] = 2
+  override readonly [Runtime.errorReported] = false
 }
 
 const USAGE_EXIT = '2 on bad usage (an unknown subcommand or flag, or a --root that is not a directory)'
@@ -30,15 +40,10 @@ const CHECK_EXIT = 'Exit status: 0 when the tree passes; 1 when it is refused (a
 const LIST_EXIT =
   `Exit status: 0 when the map is printed; 1 when pkg-layers.json cannot be read or decoded; ${USAGE_EXIT}.`
 
-const githubActions = Config.String('GITHUB_ACTIONS').pipe(
-  Config.withDefault('false'),
-  Config.map((value) => value === 'true'),
-)
-
-const printRefusal = (refused: LayersRefused) =>
+const printRefusal = (githubActions: boolean) => (refused: LayersRefused) =>
   Effect.gen(function*() {
-    const actions = yield* githubActions
-    yield* Console.error(failureLines({ findings: refused.findings, githubActions: actions }).join('\n'))
+    const out = yield* Output
+    yield* out.stderr(failureLines({ findings: refused.findings, githubActions }).join('\n'))
     return yield* refused
   })
 
@@ -63,8 +68,6 @@ const readConfig = (root: string) =>
       : yield* configRefusal(`unknown layer(s) referenced: ${missing.join(', ')}`)
   })
 
-export type CheckEnv = FileSystem.FileSystem | Path.Path
-
 const refuseWithFindings = (decision: Decision): Effect.Effect<Decision, PrintedRefusal> =>
   decision.findings.length === 0
     ? Effect.succeed(decision)
@@ -75,7 +78,7 @@ const discoverOrRefuse = (root: string) =>
     Effect.mapError((failure) => new PrintedRefusal({ findings: [failure] })),
   )
 
-export const runCheck = (root: string): Effect.Effect<Decision, LayersRefused, CheckEnv> =>
+const runCheck = (root: string) =>
   Effect.gen(function*() {
     const config = yield* readConfig(root)
     const workspace = yield* discoverOrRefuse(root)
@@ -83,52 +86,18 @@ export const runCheck = (root: string): Effect.Effect<Decision, LayersRefused, C
     return yield* refuseWithFindings(decide({ config, manifests, refused }))
   })
 
-const resolveRoot = (root: Option.Option<string>) =>
+const resolveRoot = (cwd: string, root: Option.Option<string>) =>
   Effect.gen(function*() {
     const path = yield* Path.Path
-    return yield* Option.match(root, {
-      onNone: () => Effect.succeed(process.cwd()),
-      onSome: (given) => Effect.succeed(path.resolve(given)),
+    return Option.match(root, {
+      onNone: () => cwd,
+      onSome: (given) => path.resolve(given),
     })
   })
 
-const root = Flag.Directory('root', { mustExist: true }).pipe(
+const rootFlag = Flag.Directory('root', { mustExist: true }).pipe(
   Flag.withDescription('The workspace root to check; defaults to the current directory'),
   Flag.optional,
-)
-
-const check = Command.make('check', { root }, (input) =>
-  Effect.gen(function*() {
-    const at = yield* resolveRoot(input.root)
-    yield* runCheck(at).pipe(
-      Effect.matchEffect({
-        onFailure: printRefusal,
-        onSuccess: (decision) => Console.log(passLines(decision).join('\n')),
-      }),
-    )
-  })).pipe(
-    Command.withDescription(
-      'Check pkg-layers.json and every workspace manifest: each mapped package in exactly one layer, ' +
-        `no forbidden runtime or peer edge. ${CHECK_EXIT}`,
-    ),
-  )
-
-const list = Command.make('list', {
-  root,
-  json: Flag.Boolean('json').pipe(
-    Flag.withDefault(false),
-    Flag.withDescription('Print the assignments as a JSON array'),
-  ),
-}, (input) =>
-  Effect.gen(function*() {
-    const config = yield* readConfig(yield* resolveRoot(input.root)).pipe(Effect.catch(printRefusal))
-    const rows = assignments(config)
-    yield* Console.log(input.json ? listJson(rows) : listLines(rows).join('\n'))
-  })).pipe(Command.withDescription(`Print each package in pkg-layers.json with its layer. ${LIST_EXIT}`))
-
-export const cli = Command.make('pkg-layers').pipe(
-  Command.withDescription('The package layer map and its checks'),
-  Command.withSubcommands([check, list]),
 )
 
 const usageExit = (help: CliError.ShowHelp) =>
@@ -136,4 +105,94 @@ const usageExit = (help: CliError.ShowHelp) =>
     help.errors.length === 0 ? help : new UsageRefused({ commandPath: help.commandPath, errors: help.errors }),
   )
 
-export const main = Command.run(cli, { version: '0.0.0' }).pipe(Effect.catchTag('ShowHelp', usageExit))
+const cliAt = (cwd: string, githubActions: boolean) => {
+  const check = Command.make('check', { root: rootFlag }, (input) =>
+    Effect.gen(function*() {
+      const out = yield* Output
+      const at = yield* resolveRoot(cwd, input.root)
+      yield* runCheck(at).pipe(
+        Effect.matchEffect({
+          onFailure: printRefusal(githubActions),
+          onSuccess: (decision) => out.stdout(passLines(decision).join('\n')),
+        }),
+      )
+    })).pipe(
+      Command.withDescription(
+        'Check pkg-layers.json and every workspace manifest: each mapped package in exactly one layer, ' +
+          `no forbidden runtime or peer edge. ${CHECK_EXIT}`,
+      ),
+    )
+
+  const list = Command.make('list', {
+    root: rootFlag,
+    json: Flag.Boolean('json').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Print the assignments as a JSON array'),
+    ),
+  }, (input) =>
+    Effect.gen(function*() {
+      const out = yield* Output
+      const at = yield* resolveRoot(cwd, input.root)
+      const config = yield* readConfig(at).pipe(Effect.catch(printRefusal(githubActions)))
+      const rows = assignments(config)
+      yield* out.stdout(input.json ? listJson(rows) : listLines(rows).join('\n'))
+    })).pipe(Command.withDescription(`Print each package in pkg-layers.json with its layer. ${LIST_EXIT}`))
+
+  return Command.make('pkg-layers').pipe(
+    Command.withDescription('The package layer map and its checks'),
+    Command.withSubcommands([check, list]),
+  )
+}
+
+const formatter = CliOutput.defaultFormatter({ colors: false })
+
+type Sink = Context.Service.Shape<typeof Output>
+
+const presenterWith = (out: Sink) =>
+  CliOutput.layerPresenter({
+    present: (event) =>
+      Match.value(event).pipe(
+        Match.tagsExhaustive({
+          Help: (help) => out.stdout(formatter.formatHelpDoc(help.helpDoc)),
+          InvalidInvocation: (invalid) =>
+            out.stdout(formatter.formatHelpDoc(invalid.helpDoc)).pipe(
+              Effect.andThen(out.stderr(formatter.formatErrors(invalid.errors))),
+            ),
+          Version: (version) => out.stdout(formatter.formatVersion(version.name, version.version)),
+        }),
+      ),
+  })
+
+const failureOf = <E>(cause: Cause.Cause<E>, stdout: string, stderr: string): RunOutput => {
+  const failure = Cause.squash(cause)
+  return {
+    exitCode: Runtime.getErrorExitCode(failure),
+    stdout,
+    stderr: Runtime.getErrorReported(failure) ? `${stderr}${Cause.pretty(cause)}\n` : stderr,
+  }
+}
+
+const outputOf = <E>(exit: Exit.Exit<void, E>, stdout: string, stderr: string): RunOutput =>
+  Exit.isSuccess(exit) ? { exitCode: 0, stdout, stderr } : failureOf(exit.cause, stdout, stderr)
+
+/**
+ * Runs the pkg-layers command line in-process: argv in, exit status and captured output out. The binary is a thin
+ * call to this function; nothing here reads the process arguments, the working directory or the environment.
+ */
+export const run = (input: RunInput): Effect.Effect<RunOutput, never, Command.Environment> =>
+  Effect.gen(function*() {
+    const stdout: Array<string> = []
+    const stderr: Array<string> = []
+    const sink: Sink = {
+      stdout: (text) => Effect.sync(() => {
+        stdout.push(`${text}\n`)
+      }),
+      stderr: (text) => Effect.sync(() => {
+        stderr.push(`${text}\n`)
+      }),
+    }
+    const command = Command.runWith(cliAt(input.cwd, input.githubActions), { version: '0.0.0' })
+    const program = command(input.argv).pipe(Effect.catchTag('ShowHelp', usageExit))
+    const exit = yield* Effect.exit(program.pipe(Effect.provide(Layer.provideMerge(presenterWith(sink), Layer.succeed(Output, sink)))))
+    return outputOf(exit, stdout.join(''), stderr.join(''))
+  })

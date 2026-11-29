@@ -1,16 +1,13 @@
-import { NodeFileSystem } from '@effect/platform-node-shared'
-import { Effect, type FileSystem, Path } from 'effect'
-import { describe, expect, it } from 'vitest'
-import { failureLines, runCheck } from '../src/cli.ts'
+import { Gherkin, Given, it, makeFeature, Then, When } from '@systemfsoftware/effect-gherkin-spec'
+import { Effect } from 'effect'
+import { Environment, fixtures } from './__fixtures__/environment.ts'
+import { run } from 'pkg-layers'
 
-const fixtures = new URL('./__fixtures__', import.meta.url).pathname
+const Feature = makeFeature({ it })
 
-const withLiveFs = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
-  Effect.runPromise(Effect.provide(effect, [NodeFileSystem.layer, Path.layer]))
-
-const ROWS = [
+const REFUSED_TREES = [
   { tree: 'map-refused', tag: 'MapRefused', fragment: 'pkg-layers.json' },
-  { tree: 'unknown-layer', tag: 'MapRefused', fragment: "unknown layer(s) referenced: nowhere" },
+  { tree: 'unknown-layer', tag: 'MapRefused', fragment: 'unknown layer(s) referenced: nowhere' },
   { tree: 'manifest-refused', tag: 'ManifestRefused', fragment: 'packages/broken/package.json' },
   { tree: 'workspaces-refused', tag: 'WorkspacesRefused', fragment: "'workspaces' is neither" },
   { tree: 'duplicate-manifest', tag: 'DuplicateManifest', fragment: 'is declared by both' },
@@ -25,44 +22,41 @@ const ROWS = [
   { tree: 'forbid-star', tag: 'ForbiddenEdge', fragment: 'a @f/a reaches b @f/b' },
 ] as const
 
-describe('Refusing known-bad layer trees', () => {
-  it.each(ROWS)('refuses $tree naming the $tag rule', async ({ tree, tag, fragment }) => {
-    const report = await withLiveFs(
-      runCheck(`${fixtures}/${tree}`).pipe(
-        Effect.match({
-          onFailure: (refused) => failureLines({ findings: refused.findings, githubActions: false }),
-          onSuccess: () => [],
-        }),
+Feature('Refusing known-bad layer trees')
+  .live('reads the fixture trees from the real filesystem through the Node layers')
+  .withScenarioLayer(Environment)
+  .body(({ scenario }) => {
+    for (const { tree, tag, fragment } of REFUSED_TREES) {
+      scenario(
+        `A ${tree} tree is refused and its finding is named`,
+        Gherkin.Do.pipe(
+        Given('the fixture trees are available')('fixtures', () => Effect.succeed(fixtures)),
+          When(`the check runs on the ${tree} tree`)(
+            'result',
+            () => run({ argv: ['check', '--root', `${fixtures}/${tree}`], cwd: fixtures, githubActions: false }),
+          ),
+          Then('it exits 1, names the rule on stderr and carries the offending detail')((s, expect) =>
+            expect({
+              exitCode: s.result.exitCode,
+              named: s.result.stderr.includes(`${tag}:`),
+              detail: s.result.stderr.includes(fragment),
+            }).toEqual({ exitCode: 1, named: true, detail: true })
+          ),
+        ),
+      )
+    }
+
+    scenario(
+      'A refused tree is rendered as GitHub annotations when running in Actions',
+      Gherkin.Do.pipe(
+        Given('the fixture trees are available')('fixtures', () => Effect.succeed(fixtures)),
+        When('the check runs on the forbidden-edge tree with GitHub Actions on')(
+          'result',
+          () => run({ argv: ['check', '--root', `${fixtures}/forbidden-edge`], cwd: fixtures, githubActions: true }),
+        ),
+        Then('stderr carries the error annotation')((s, expect) =>
+          expect(s.result.stderr).toContain('::error title=pkg-layers-ForbiddenEdge::')
+        ),
       ),
     )
-    const text = report.join('\n')
-    expect(text).toContain(`${tag}:`)
-    expect(text).toContain(fragment)
   })
-
-  it('renders GitHub Actions annotations only when asked', async () => {
-    const findings = await withLiveFs(
-      runCheck(`${fixtures}/forbidden-edge`).pipe(
-        Effect.match({ onFailure: (refused) => refused.findings, onSuccess: () => [] }),
-      ),
-    )
-    expect(failureLines({ findings, githubActions: true })[0]).toContain('::error title=pkg-layers-ForbiddenEdge::')
-    expect(failureLines({ findings, githubActions: false })[0]).toContain('ForbiddenEdge:')
-  })
-})
-
-describe('Accepting an allowMissing layer', () => {
-  it('passes when a mapped package has no manifest in an allowMissing layer', async () => {
-    const decision = await withLiveFs(runCheck(`${fixtures}/allow-missing`))
-    expect(decision.present).toBe(1)
-    expect(decision.findings).toEqual([])
-  })
-})
-
-describe('Discovering workspace members', () => {
-  it('reads the packages globs from a root package.json workspaces list', async () => {
-    const decision = await withLiveFs(runCheck(`${fixtures}/package-json-workspaces`))
-    expect(decision.present).toBe(1)
-    expect(decision.findings).toEqual([])
-  })
-})

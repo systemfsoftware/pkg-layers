@@ -6,6 +6,6 @@ export default defineConfig({
   test: {
     name: 'unit',
     include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
-    exclude: ['tests/bin/**'],
+    includeSource: ['src/**/*.ts'],
   },
 })

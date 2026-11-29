@@ -162,3 +162,32 @@ export const RootManifestDoc = Schema.Struct({
     Schema.Struct({ packages: Schema.Array(Schema.String) }),
   ]),
 })
+
+if (import.meta.vitest !== void 0) {
+  const { Result, Schema } = await import('effect')
+  const { it } = await import('@systemfsoftware/vitest')
+
+  it.prop(
+    '∀toManifest_NpmAlias_⊨MapsToTarget',
+    { of: [Schema.NonEmptyString], subject: toManifest, runs: 20 },
+    (manifestOf, [alias]) => {
+      const doc = Result.getOrThrow(
+        Schema.decodeUnknownResult(ManifestDoc)({
+          name: '@f/x',
+          version: '0.0.0',
+          dependencies: { [alias]: 'npm:@f/real@^1' },
+        }),
+      )
+      const packed = manifestOf({ path: 'packages/x/package.json', doc }).packed
+      return Schema.is(
+        Schema.Tuple([
+          Schema.Struct({
+            key: Schema.Literal(alias),
+            to: Schema.Literal('@f/real'),
+            field: Schema.Literal('dependencies'),
+          }),
+        ]),
+      )(packed)
+    },
+  )
+}

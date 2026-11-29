@@ -5,7 +5,7 @@
     "module": "Preserve",
     "moduleResolution": "Bundler",
     "lib": ["ESNext"],
-    "types": ["node"],
+    "types": ["node", "vitest/importMeta"],
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "strict": true,
