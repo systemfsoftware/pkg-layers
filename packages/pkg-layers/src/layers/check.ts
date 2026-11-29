@@ -196,7 +196,7 @@ export const decide = ({ config, manifests, refused }: CheckInput): Decision => 
 if (import.meta.vitest !== void 0) {
   const { Arbitrary, Result, Schema } = await import('effect')
   const { it } = await import('@systemfsoftware/vitest')
-  const { Finding, ForbiddenEdge, ManifestDoc, MissingPackage, acceptsDoc, toManifest, unknownLayerRefs } =
+  const { Finding, ForbiddenEdge, ManifestDoc, MissingPackage, PkgLayersDoc, acceptsDoc, toManifest, unknownLayerRefs } =
     await import('./config.schema.ts')
 
   const LAYERS = ['core', 'harness', 'spec-trace', 'extracted', 'frontend']
@@ -296,7 +296,7 @@ if (import.meta.vitest !== void 0) {
 
   it.prop(
     '∀check_MissingPackage_⊨ReportedOnce',
-    { of: [Schema.Boolean], subject: decide, runs: 5 },
+    { of: [Schema.Boolean], subject: decide },
     (check, [allowMissing]) => {
       const doc: PkgLayersDoc = {
         layers: { core: coreSpec(allowMissing) },
@@ -316,10 +316,14 @@ if (import.meta.vitest !== void 0) {
 
   it.prop(
     '∀acceptsDoc_ExtraKey_⊨Refused',
-    { of: [Schema.Literals(LAYERS)], subject: acceptsDoc, runs: 20 },
+    { of: [Schema.Literals(LAYERS)], subject: acceptsDoc },
     (accepts, [layer]) => {
       const valid = { layers: { [layer]: {} }, forbid: [], packages: {} }
-      return Result.isSuccess(accepts(valid)) && Result.isFailure(accepts({ ...valid, tooling: {} }))
+      const accepted = Result.getOrThrow(accepts(valid))
+      return [
+        Schema.toEquivalence(PkgLayersDoc)(accepted, valid),
+        Result.isFailure(accepts({ ...valid, tooling: {} })),
+      ].every(Boolean)
     },
   )
 }

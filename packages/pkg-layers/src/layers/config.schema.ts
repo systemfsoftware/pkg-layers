@@ -166,10 +166,11 @@ export const RootManifestDoc = Schema.Struct({
 if (import.meta.vitest !== void 0) {
   const { Result, Schema } = await import('effect')
   const { it } = await import('@systemfsoftware/vitest')
+  const EdgeOf = Schema.Struct({ key: Schema.String, to: Schema.String, field: EdgeField })
 
   it.prop(
     '∀toManifest_NpmAlias_⊨MapsToTarget',
-    { of: [Schema.NonEmptyString], subject: toManifest, runs: 20 },
+    { of: [Schema.NonEmptyString], subject: toManifest },
     (manifestOf, [alias]) => {
       const doc = Result.getOrThrow(
         Schema.decodeUnknownResult(ManifestDoc)({
@@ -179,15 +180,7 @@ if (import.meta.vitest !== void 0) {
         }),
       )
       const packed = manifestOf({ path: 'packages/x/package.json', doc }).packed
-      return Schema.is(
-        Schema.Tuple([
-          Schema.Struct({
-            key: Schema.Literal(alias),
-            to: Schema.Literal('@f/real'),
-            field: Schema.Literal('dependencies'),
-          }),
-        ]),
-      )(packed)
+      return Schema.toEquivalence(Schema.Array(EdgeOf))(packed, [{ key: alias, to: '@f/real', field: 'dependencies' }])
     },
   )
 }
