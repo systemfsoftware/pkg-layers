@@ -1,5 +1,0 @@
-{
-  "layers": { "core": {}, "harness": {} },
-  "forbid": [ { "from": "core", "to": ["harness"], "transitive": true } ],
-  "packages": { "@f/source": "core", "@f/mid": "core", "@f/target": "harness" }
-}
