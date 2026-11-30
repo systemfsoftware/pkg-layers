@@ -2,20 +2,20 @@
 let
   inherit (pkgs) lib;
 
-  cwdGuard = ''
+  cwdGuard = name: ''
     safe_root() {
       home_real="$(cd "$HOME" 2>/dev/null && pwd -P)"
       case "$1" in
         "" | / | "$HOME" | "''${HOME%/}" | "$home_real" | "''${home_real%/}") return 1 ;;
         *[!A-Za-z0-9_/.-]*)
-          echo "pkg-layers: no read access for a root outside [A-Za-z0-9_/.-]: $1" >&2
+          echo "${name}: no read access for a root outside [A-Za-z0-9_/.-]: $1" >&2
           return 1
           ;;
       esac
       return 0
     }
     refuse_root() {
-      echo "pkg-layers: refusing to run: root '$1' is not a plain path in [A-Za-z0-9_/.-]" >&2
+      echo "${name}: refusing to run: root '$1' is not a plain path in [A-Za-z0-9_/.-]" >&2
       exit 1
     }
   '';
@@ -113,7 +113,7 @@ let
 in
 if pkgs.stdenv.hostPlatform.isLinux then
   pkgs.writeShellScriptBin name ''
-    ${cwdGuard}
+    ${cwdGuard name}
     ${lib.replaceStrings [ "parse" ] [ parseRoot ] linuxRoot}
     exec ${pkgs.bubblewrap}/bin/bwrap \
       --ro-bind /nix/store /nix/store \
@@ -125,7 +125,7 @@ if pkgs.stdenv.hostPlatform.isLinux then
   ''
 else if pkgs.stdenv.hostPlatform.isDarwin then
   pkgs.writeShellScriptBin name ''
-    ${cwdGuard}
+    ${cwdGuard name}
     ${lib.replaceStrings [ "parse" ] [ parseRoot ] darwinRoot}
     profile=$(cat ${seatbelt})
     [ -n "$cwdRules" ] && profile="$profile
