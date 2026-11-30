@@ -217,7 +217,8 @@
       "inputs": {
         "importPnpmLock": "importPnpmLock",
         "nixpkgs": "nixpkgs",
-        "pnpm-release-management": "pnpm-release-management"
+        "pnpm-release-management": "pnpm-release-management",
+        "rust-overlay": "rust-overlay_3"
       }
     },
     "rust-overlay": {
@@ -258,6 +259,26 @@
         "owner": "oxalica",
         "repo": "rust-overlay",
         "rev": "ed3a19fd0439ed618ec5fe1e12f0ba69a8be38b5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "rust-overlay_3": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796037704,
+        "narHash": "sha256-RPXxaeH+QYru3gHcECgrhECLiFpFBjnzrg+/bXbpNQQ=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "b444040d9bdb292abbd223922d24d57f7ee8b7cd",
         "type": "github"
       },
       "original": {

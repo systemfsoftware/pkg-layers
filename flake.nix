@@ -17,10 +17,14 @@
       url = "github:systemfsoftware/pnpm-release-management/3da32f4fa6f01af0a9a0cdab5cc8eb5d134b2de3";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
-    { self, nixpkgs, importPnpmLock, pnpm-release-management }:
+    { self, nixpkgs, importPnpmLock, pnpm-release-management, rust-overlay }:
     let
       lib = nixpkgs.lib;
       systems = [
@@ -28,7 +32,11 @@
         "aarch64-linux"
         "aarch64-darwin"
       ];
-      forEachSystem = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      pkgsFor = system: import nixpkgs {
+        inherit system;
+        overlays = [ (import rust-overlay) ];
+      };
+      forEachSystem = f: lib.genAttrs systems (system: f (pkgsFor system));
 
       mkSandbox = pkgs: import ./nix/sandbox.nix { inherit pkgs; };
 
@@ -143,11 +151,60 @@
             mkdir -p "$out"
             cp -r ${./tests/__fixtures__}/. "$out"/
           '';
+          plansOnlyGuardToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+          plansOnlyGuardPlatform = pkgs.makeRustPlatform {
+            cargo = plansOnlyGuardToolchain;
+            rustc = plansOnlyGuardToolchain;
+          };
+          plansOnlyGuardUnwrapped = plansOnlyGuardPlatform.buildRustPackage {
+            pname = "plans-only-guard";
+            version = "0.1.0";
+            src = lib.cleanSourceWith {
+              src = ./.;
+              filter =
+                path: type:
+                !(builtins.elem (baseNameOf path) [
+                  ".git"
+                  "target"
+                  "node_modules"
+                ])
+                && (
+                  (type == "directory")
+                  || (builtins.elem (baseNameOf path) [
+                    "Cargo.toml"
+                    "Cargo.lock"
+                    "rust-toolchain.toml"
+                  ])
+                  || (builtins.match ".*/crates/.*" path != null)
+                );
+            };
+            cargoLock.lockFile = ./Cargo.lock;
+            doCheck = true;
+            nativeCheckInputs = [ pkgs.git ];
+            PLANS_ONLY_GUARD_GIT = "${pkgs.git}/bin/git";
+            preBuild = ''
+              export HOME="$TMPDIR/home"
+              mkdir -p "$HOME"
+            '';
+            meta = with lib; {
+              description = "Refuse a branch whose only changes are under docs/plans/: it is not a PR";
+              license = licenses.asl20;
+              platforms = platforms.unix;
+              mainProgram = "plans-only-guard";
+            };
+          };
+          plansOnlyGuard = mkSandbox pkgs {
+            name = "plans-only-guard";
+            binary = "${plansOnlyGuardUnwrapped}/bin/plans-only-guard";
+            cwdMode = "required";
+          };
         in
         {
           pkg-layers-unwrapped = unwrapped;
           pkg-layers = sandboxed;
           inherit tests probeRaw probe fixtures;
+          plans-only-guard-unwrapped = plansOnlyGuardUnwrapped;
+          plans-only-guard = plansOnlyGuard;
         };
     in
     {
@@ -157,7 +214,12 @@
           built = buildFor pkgs;
         in
         {
-          inherit (built) pkg-layers pkg-layers-unwrapped;
+          inherit (built)
+            pkg-layers
+            pkg-layers-unwrapped
+            plans-only-guard
+            plans-only-guard-unwrapped
+            ;
           default = built.pkg-layers;
         }
       );
@@ -183,6 +245,8 @@
             pkgs.pnpm_12
             pkgs.oxlint
             pkgs.bubblewrap
+            pkgs.git
+            (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
           ];
         };
       });
