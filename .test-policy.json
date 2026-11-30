@@ -1,0 +1,11 @@
+{
+  "propertyTestModules": [
+    "fast-check"
+  ],
+  "integrationModules": [],
+  "integrationPath": "(\\.integration\\.(test|spec)\\.tsx?$)|((^|/)(integration|e2e)/)",
+  "citations": {},
+  "exclude": [
+    "repos/**"
+  ]
+}
