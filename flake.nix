@@ -197,6 +197,7 @@
             name = "plans-only-guard";
             binary = "${plansOnlyGuardUnwrapped}/bin/plans-only-guard";
             cwdMode = "required";
+            gitAccess = true;
           };
         in
         {
