@@ -1,0 +1,25 @@
+[package]
+name = "plans-only-guard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Refuse a branch whose only changes are under docs/plans/: it is not a PR"
+repository.workspace = true
+keywords = ["git", "branch", "plans", "guard"]
+categories = ["command-line-utilities", "development-tools"]
+
+[lib]
+name = "plans_only_guard"
+path = "src/lib.rs"
+
+[[bin]]
+name = "plans-only-guard"
+path = "src/main.rs"
+
+[dev-dependencies]
+proptest = "1"
+tempfile = "3"
+
+[lints]
+workspace = true

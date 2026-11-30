@@ -5,6 +5,7 @@ system="${1:?usage: sandbox-conformance.sh <system>}"
 
 out() { nix build --no-link --print-out-paths ".#$1"; }
 sandboxed="$(out "packages.${system}.pkg-layers")/bin/pkg-layers"
+guard="$(out "packages.${system}.plans-only-guard")/bin/plans-only-guard"
 probe_raw="$(out "checks.${system}.sandbox-probe-raw")/bin/sandbox-probe"
 probe_boxed="$(out "checks.${system}.sandbox-probe")/bin/sandbox-probe"
 
@@ -83,5 +84,36 @@ unsafe_rc=$?
 set -e
 [ "$unsafe_rc" -ne 0 ] || fail "an unsafe root exited 0, want a refusal"
 grep -q 'refusing to run' "$work/unsafe.err" || fail "an unsafe root did not print a refusal"
+
+plans_repo="$work/plans-repo"
+mkdir -p "$plans_repo"
+git init -q -b main "$plans_repo"
+plans_commit() {
+  git -C "$plans_repo" -c user.name=conformance -c user.email=conformance@example.invalid add -A .
+  git -C "$plans_repo" -c user.name=conformance -c user.email=conformance@example.invalid commit -qm "$1" --allow-empty
+  git -C "$plans_repo" rev-parse HEAD
+}
+base="$(plans_commit base)"
+mkdir -p "$plans_repo/docs/plans"
+printf '# plan\n' > "$plans_repo/docs/plans/1-plan.md"
+plan="$(plans_commit plan)"
+mkdir -p "$plans_repo/src"
+printf 'pub fn f() {}\n' > "$plans_repo/src/lib.rs"
+code="$(plans_commit code)"
+plans_worktree="$work/plans-worktree"
+git -C "$plans_repo" worktree add -q "$plans_worktree" HEAD
+
+set +e
+(cd "$plans_worktree" && "$guard" "$base" "$plan") > "$work/plans-plan.out" 2> "$work/plans-plan.err"
+plans_rc=$?
+set -e
+[ "$plans_rc" -eq 1 ] || fail "a plan-only range in a linked worktree exited $plans_rc, want 1 ($(cat "$work/plans-plan.err"))"
+grep -q 'a plan-only branch is not a PR' "$work/plans-plan.err" || fail "a plan-only range in a linked worktree did not report plan-only"
+
+set +e
+(cd "$plans_worktree" && "$guard" "$base" "$code") > "$work/plans-code.out" 2> "$work/plans-code.err"
+plans_rc=$?
+set -e
+[ "$plans_rc" -eq 0 ] || fail "a mixed range in a linked worktree exited $plans_rc, want 0 ($(cat "$work/plans-code.err"))"
 
 echo "sandbox conformance: ok ($system)"

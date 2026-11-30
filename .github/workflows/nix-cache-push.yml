@@ -13,6 +13,8 @@ env:
   EXTRA_OUTPUTS: >-
     pkg-layers
     pkg-layers-unwrapped
+    plans-only-guard
+    plans-only-guard-unwrapped
 
 jobs:
   push:

@@ -2,20 +2,20 @@
 let
   inherit (pkgs) lib;
 
-  cwdGuard = ''
+  cwdGuard = name: ''
     safe_root() {
       home_real="$(cd "$HOME" 2>/dev/null && pwd -P)"
       case "$1" in
         "" | / | "$HOME" | "''${HOME%/}" | "$home_real" | "''${home_real%/}") return 1 ;;
         *[!A-Za-z0-9_/.-]*)
-          echo "pkg-layers: no read access for a root outside [A-Za-z0-9_/.-]: $1" >&2
+          echo "${name}: no read access for a root outside [A-Za-z0-9_/.-]: $1" >&2
           return 1
           ;;
       esac
       return 0
     }
     refuse_root() {
-      echo "pkg-layers: refusing to run: root '$1' is not a plain path in [A-Za-z0-9_/.-]" >&2
+      echo "${name}: refusing to run: root '$1' is not a plain path in [A-Za-z0-9_/.-]" >&2
       exit 1
     }
   '';
@@ -87,9 +87,59 @@ let
         (literal "/dev/urandom"))
   '';
 in
-{ name, binary, cwdMode ? "required" }:
+{ name, binary, cwdMode ? "required", gitAccess ? false }:
 let
   requireCwd = cwdMode == "required";
+  gitLinux = lib.optionalString gitAccess ''
+    if [ -n "$real" ]; then
+      resolved="$(${pkgs.git}/bin/git -C "$real" rev-parse --path-format=absolute --absolute-git-dir 2>/dev/null)" || resolved=""
+      git_dir="$resolved"
+      resolved="$(${pkgs.git}/bin/git -C "$real" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || resolved=""
+      common_dir="$resolved"
+      bind_repo_dir() {
+        case "$1" in
+          ""|"$real"|"$real"/*) return 0 ;;
+        esac
+        binds+=(--ro-bind "$1" "$1")
+      }
+      if [ -n "$common_dir" ]; then
+        case "$git_dir" in
+          ""|"$common_dir"|"$common_dir"/*) ;;
+          *) bind_repo_dir "$git_dir" ;;
+        esac
+        bind_repo_dir "$common_dir"
+      else
+        bind_repo_dir "$git_dir"
+      fi
+    fi
+  '';
+  gitDarwin = lib.optionalString gitAccess ''
+    if [ -n "$real" ]; then
+      resolved="$(${pkgs.git}/bin/git -C "$real" rev-parse --path-format=absolute --absolute-git-dir 2>/dev/null)" || resolved=""
+      git_dir="$resolved"
+      resolved="$(${pkgs.git}/bin/git -C "$real" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || resolved=""
+      common_dir="$resolved"
+      rule_repo_dir() {
+        case "$1" in
+          ""|"$real"|"$real"/*) return 0 ;;
+        esac
+        safe_root "$1" || {
+          echo "${name}: refusing to run: repository path '$1' is not a plain path in [A-Za-z0-9_/.-]" >&2
+          exit 1
+        }
+        repoRules="$repoRules (allow file-read* (subpath \"$1\"))"
+      }
+      if [ -n "$common_dir" ]; then
+        case "$git_dir" in
+          ""|"$common_dir"|"$common_dir"/*) ;;
+          *) rule_repo_dir "$git_dir" ;;
+        esac
+        rule_repo_dir "$common_dir"
+      else
+        rule_repo_dir "$git_dir"
+      fi
+    fi
+  '';
   linuxRoot = if requireCwd then ''
     parse
     [ -n "$real" ] || refuse_root "$root"
@@ -105,16 +155,19 @@ let
     [ -n "$real" ] || refuse_root "$root"
     safe_root "$real" || refuse_root "$real"
     cwdRules=" (subpath \"$real\")"
+    repoRules=""
   '' else ''
     parse
     cwdRules=""
+    repoRules=""
     if [ -n "$real" ] && safe_root "$real"; then cwdRules=" (subpath \"$real\")"; fi
   '';
 in
 if pkgs.stdenv.hostPlatform.isLinux then
   pkgs.writeShellScriptBin name ''
-    ${cwdGuard}
+    ${cwdGuard name}
     ${lib.replaceStrings [ "parse" ] [ parseRoot ] linuxRoot}
+    ${gitLinux}
     exec ${pkgs.bubblewrap}/bin/bwrap \
       --ro-bind /nix/store /nix/store \
       --dev /dev --proc /proc --tmpfs /tmp \
@@ -125,11 +178,12 @@ if pkgs.stdenv.hostPlatform.isLinux then
   ''
 else if pkgs.stdenv.hostPlatform.isDarwin then
   pkgs.writeShellScriptBin name ''
-    ${cwdGuard}
+    ${cwdGuard name}
     ${lib.replaceStrings [ "parse" ] [ parseRoot ] darwinRoot}
+    ${gitDarwin}
     profile=$(cat ${seatbelt})
     [ -n "$cwdRules" ] && profile="$profile
-    (allow file-read*$cwdRules)"
+    (allow file-read*$cwdRules)$repoRules"
     err=$(mktemp "''${TMPDIR:-/tmp}/${name}.XXXXXX")
     trap 'rm -f "$err"' EXIT INT TERM
     /usr/bin/env -i /usr/bin/sandbox-exec -p "$profile" -- ${binary} "''${final[@]}" 2>"$err"
