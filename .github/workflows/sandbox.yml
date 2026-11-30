@@ -46,4 +46,6 @@ jobs:
         run: ./scripts/sandbox-conformance.sh "${{ matrix.system }}"
       - name: Evaluate the macOS sandbox
         if: matrix.system == 'x86_64-linux'
-        run: nix eval --raw .#packages.aarch64-darwin.pkg-layers.drvPath > /dev/null
+        run: |
+          nix eval --raw .#packages.aarch64-darwin.pkg-layers.drvPath > /dev/null
+          nix eval --raw .#packages.aarch64-darwin.plans-only-guard.drvPath > /dev/null

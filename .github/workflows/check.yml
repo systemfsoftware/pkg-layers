@@ -40,6 +40,45 @@ jobs:
         run: nix build --no-link --print-out-paths .#packages.x86_64-linux.pkg-layers
       - name: Build the unwrapped wrapper
         run: nix build --no-link --print-out-paths .#packages.x86_64-linux.pkg-layers-unwrapped
+      - name: Build plans-only-guard
+        run: |
+          set -euo pipefail
+          for attr in plans-only-guard plans-only-guard-unwrapped; do
+            nix build --no-link --print-out-paths ".#packages.x86_64-linux.${attr}"
+          done
+      - name: Smoke plans-only-guard through the sandbox
+        run: |
+          set -euo pipefail
+          bin="$(nix build --no-link --print-out-paths .#packages.x86_64-linux.plans-only-guard)/bin/plans-only-guard"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          git -C "$work" init -q -b main
+          commit() {
+            git -C "$work" -c user.name=scratch -c user.email=scratch@example.invalid add -A .
+            git -C "$work" -c user.name=scratch -c user.email=scratch@example.invalid commit -qm "$1"
+            git -C "$work" rev-parse HEAD
+          }
+          printf 'base\n' > "$work/README.md"
+          base="$(commit base)"
+          mkdir -p "$work/docs/plans"
+          printf '# plan\n' > "$work/docs/plans/1-plan.md"
+          plan="$(commit plan)"
+          mkdir -p "$work/src"
+          printf 'pub fn f() {}\n' > "$work/src/lib.rs"
+          code="$(commit code)"
+
+          rc=0
+          (cd "$work" && "$bin" "$base" "$plan") 2> "$work/plan.err" || rc=$?
+          [ "$rc" -eq 1 ] || { echo "a plan-only range exited $rc, want 1" >&2; cat "$work/plan.err" >&2; exit 1; }
+          grep -q 'a plan-only branch is not a PR' "$work/plan.err"
+
+          rc=0
+          (cd "$work" && "$bin" "$base" "$code") 2> "$work/code.err" || rc=$?
+          [ "$rc" -eq 0 ] || { echo "a code change exited $rc, want 0" >&2; cat "$work/code.err" >&2; exit 1; }
+
+          rc=0
+          (cd "$work" && "$bin" "$base" no-such-revision) 2> "$work/error.err" || rc=$?
+          [ "$rc" -eq 2 ] || { echo "an unknown revision exited $rc, want 2" >&2; cat "$work/error.err" >&2; exit 1; }
       - name: Smoke the tool through the sandbox
         run: |
           set -euo pipefail
