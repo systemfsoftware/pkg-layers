@@ -192,3 +192,138 @@ export const decide = ({ config, manifests, refused }: CheckInput): Decision => 
     present: manifests.length,
   }
 }
+
+if (import.meta.vitest !== void 0) {
+  const { Arbitrary, Result, Schema } = await import('effect')
+  const { it } = await import('@systemfsoftware/vitest')
+  const { Finding, ForbiddenEdge, ManifestDoc, MissingPackage, PkgLayersDoc, acceptsDoc, toManifest, unknownLayerRefs } =
+    await import('./config.schema.ts')
+
+  const LAYERS = ['core', 'harness', 'spec-trace', 'extracted', 'frontend']
+  const source = '@t/source'
+  const target = '@t/target'
+  const mid = '@t/mid'
+
+  const decodeManifest = (input: object) => Result.getOrThrow(Schema.decodeUnknownResult(ManifestDoc)(input))
+  const pkg = (name: string, fields: Record<string, Record<string, string>> = {}) =>
+    toManifest({ path: `packages/${name}/package.json`, doc: decodeManifest({ name, version: '0.0.0', ...fields }) })
+  const edge = (to: string, field: Edge['field'] = 'dependencies') => ({
+    key: to,
+    to,
+    field,
+  })
+  const config = (
+    layers: ReadonlyArray<string>,
+    forbid: PkgLayersDoc['forbid'],
+    packages: Record<string, string>,
+  ): PkgLayersDoc => ({
+    layers: Object.fromEntries(layers.map((layer) => [layer, {}])),
+    forbid,
+    packages,
+  })
+  const findingKey = (finding: Finding): string =>
+    Result.getOrThrow(Schema.encodeUnknownResult(Schema.fromJsonString(Finding))(finding))
+  const keysOf = (decision: Decision): ReadonlyArray<string> => decision.findings.map(findingKey).toSorted()
+  const forbiddenKey = (
+    fromLayer: string,
+    toLayer: string,
+    path: ReadonlyArray<string>,
+    fields: ReadonlyArray<Edge['field']>,
+  ): string => findingKey(ForbiddenEdge.make({ fromLayer, toLayer, path: [...path], fields: [...fields] }))
+  const sameStrings = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean =>
+    left.length === right.length && left.every((value, index) => value === right[index])
+
+  const expectedGone = (allowMissing: boolean) => (allowMissing ? 0 : 1)
+  const coreSpec = (allowMissing: boolean) => (allowMissing ? { allowMissing: true } : {})
+  const layerSchema = () => Schema.Literals(LAYERS)
+  const distinctPair = () =>
+    Arbitrary.filter(
+      Arbitrary.all([Arbitrary.schema(layerSchema()), Arbitrary.schema(layerSchema())] as const),
+      ([from, to]) => from !== to,
+    )
+  const nonCoreLayer = () => Schema.Literals(LAYERS.filter((layer) => layer !== 'core'))
+  const edgeField = () => Schema.Literals(['dependencies', 'optionalDependencies', 'peerDependencies'])
+
+  it.prop(
+    '∀check_DirectEdge_⊨Refused',
+    { of: [distinctPair()], subject: decide, runs: 60 },
+    (check, [[from, to]]) => {
+      const doc = config([from, to], [{ from, to: [to] }], { [source]: from, [target]: to })
+      const manifests = [pkg(source, { dependencies: { [target]: 'workspace:^' } }), pkg(target)]
+      const decision = check({ config: doc, manifests, refused: [] })
+      return sameStrings(keysOf(decision), [forbiddenKey(from, to, [source, target], ['dependencies'])])
+    },
+  )
+
+  it.prop(
+    '∀check_TransitiveCoreHops_⊨Refused',
+    { of: [nonCoreLayer(), edgeField(), edgeField()], subject: decide, runs: 60 },
+    (check, [layer, first, second]) => {
+      const doc = config(['core', layer], [{ from: 'core', to: [layer], transitive: true }], {
+        [source]: 'core',
+        [mid]: 'core',
+        [target]: layer,
+      })
+      const manifests = [
+        { ...pkg(source), packed: [edge(mid, first)] },
+        { ...pkg(mid), packed: [edge(target, second)] },
+        pkg(target),
+      ]
+      const decision = check({ config: doc, manifests, refused: [] })
+      return sameStrings(
+        keysOf(decision),
+        [
+          forbiddenKey('core', layer, [mid, target], [second]),
+          forbiddenKey('core', layer, [source, mid, target], [first, second]),
+        ].toSorted(),
+      )
+    },
+  )
+
+  it.prop(
+    '∀check_StarWildcard_⊨Refused',
+    { of: [distinctPair()], subject: decide, runs: 60 },
+    (check, [[from, to]]) => {
+      const doc = config([from, to], [{ from, to: '*' }], { [source]: from, [target]: to })
+      const decision = check({
+        config: doc,
+        manifests: [pkg(source, { dependencies: { [target]: 'workspace:^' } }), pkg(target)],
+        refused: [],
+      })
+      return sameStrings(keysOf(decision), [forbiddenKey(from, to, [source, target], ['dependencies'])])
+    },
+  )
+
+  it.prop(
+    '∀check_MissingPackage_⊨ReportedOnce',
+    { of: [Schema.Boolean], subject: decide },
+    (check, [allowMissing]) => {
+      const doc: PkgLayersDoc = {
+        layers: { core: coreSpec(allowMissing) },
+        forbid: [],
+        packages: { '@f/gone': 'core' },
+      }
+      const decision = check({ config: doc, manifests: [], refused: [] })
+      return decision.findings.length === expectedGone(allowMissing) && decision.findings.every(Schema.is(MissingPackage))
+    },
+  )
+
+  it.prop(
+    '∀unknownLayerRefs_UndeclaredLayers_⊨Named',
+    { of: [distinctPair()], subject: unknownLayerRefs, runs: 60 },
+    (refs, [[declared, referenced]]) => sameStrings(refs(config([declared], [], { '@f/x': referenced })), [referenced]),
+  )
+
+  it.prop(
+    '∀acceptsDoc_ExtraKey_⊨Refused',
+    { of: [Schema.Literals(LAYERS)], subject: acceptsDoc },
+    (accepts, [layer]) => {
+      const valid = { layers: { [layer]: {} }, forbid: [], packages: {} }
+      const accepted = Result.getOrThrow(accepts(valid))
+      return [
+        Schema.toEquivalence(PkgLayersDoc)(accepted, valid),
+        Result.isFailure(accepts({ ...valid, tooling: {} })),
+      ].every(Boolean)
+    },
+  )
+}

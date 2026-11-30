@@ -2,18 +2,21 @@
 
 ## Layout
 
-| Path       | What it is                                                    |
-| ---------- | ------------------------------------------------------------- |
-| `src/`     | the CLI (`cli.ts`), `pkg-layers.json` schema, workspace discovery, the pure `decide` |
-| `bin/`     | the Bun entrypoint                                            |
-| `tests/`   | fixture-tree integration tests, property laws, the bin status test |
-| `nix/`     | `sandbox.nix` (one `mkSandbox`) and the conformance probe     |
-| `scripts/` | the conformance driver                                        |
-| `repos/`   | the vendored constitution subtree, read-only                  |
+This repository is a pnpm workspace of small CI tools. Each tool is a package
+under `packages/` and ships as a sandboxed Nix flake output. Today it holds one
+package, `packages/pkg-layers`.
+
+| Path                   | What it is                                                    |
+| ---------------------- | ------------------------------------------------------------- |
+| `packages/pkg-layers/` | the checker: `src/` (the CLI, the `pkg-layers.json` schema, workspace discovery, the pure `decide`), `bin/` (the Bun entrypoint), `tests/` (fixture trees, property laws, the bin status test) |
+| `nix/`                 | `sandbox.nix` (one `mkSandbox` with the per-output access settings) and the conformance probe |
+| `scripts/`             | the conformance driver                                        |
+| `repos/`               | the vendored constitution subtree, read-only                  |
 
 ## Setup
 
-The tool is a pnpm package on Bun and Effect. Inside the dev shell:
+The tools are pnpm packages on Bun and Effect. Inside the dev shell, from the
+repository root:
 
 ```bash
 nix develop
@@ -23,12 +26,12 @@ pnpm install --frozen-lockfile
 ## Checks
 
 ```bash
-pnpm lint          # oxlint
-pnpm typecheck     # tsc --noEmit
-pnpm test          # fixture integration tests + property laws
-pnpm test:bin      # the documented exit statuses, spawning bun
-pnpm check:local   # lint, typecheck and both test suites
-nix flake check    # builds the bundle and wrappers, runs the test derivation
+pnpm check:local                       # every package's lint, typecheck and both test suites
+pnpm --filter pkg-layers lint          # oxlint, per package (packages/pkg-layers/oxlint.config.ts)
+pnpm --filter pkg-layers typecheck     # tsc --noEmit
+pnpm --filter pkg-layers test          # fixture integration tests + property laws
+pnpm --filter pkg-layers test:bin      # the documented exit statuses, spawning bun
+nix flake check                        # builds the bundle and wrappers, runs the test derivation
 ```
 
 `pnpm test:bin` needs `bun` on `PATH`.

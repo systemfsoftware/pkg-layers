@@ -1,0 +1,6 @@
+packages:
+  - packages/*
+minimumReleaseAgeExclude:
+  - '@systemfsoftware/oxlint-config-dmmf@5.0.4'
+  - '@systemfsoftware/oxlint-config-recommended@9.0.3'
+  - '@systemfsoftware/oxlint-plugin-effect-schema@6.1.0'

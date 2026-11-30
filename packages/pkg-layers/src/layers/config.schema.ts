@@ -26,7 +26,7 @@ const decodeDocResult = Schema.decodeUnknownResult(PkgLayersDoc)
 
 export type PkgLayersAcceptance = Result.Result<PkgLayersDoc, Schema.SchemaError>
 
-export const acceptsDoc = (doc: unknown): PkgLayersAcceptance =>
+export const acceptsDoc = (doc: Schema.Json): PkgLayersAcceptance =>
   decodeDocResult(doc, { onExcessProperty: 'error' })
 
 export const unknownLayerRefs = (doc: PkgLayersDoc): readonly string[] => {
@@ -153,3 +153,34 @@ export const toManifest = ({ path, doc }: ManifestFile): Manifest => ({
   ],
   dev: Object.entries(doc.devDependencies).map(([key, specifier]) => installed(key, specifier)),
 })
+
+export const PnpmWorkspaceDoc = Schema.Struct({ packages: Schema.Array(Schema.String) })
+
+export const RootManifestDoc = Schema.Struct({
+  workspaces: Schema.Union([
+    Schema.Array(Schema.String),
+    Schema.Struct({ packages: Schema.Array(Schema.String) }),
+  ]),
+})
+
+if (import.meta.vitest !== void 0) {
+  const { Result, Schema } = await import('effect')
+  const { it } = await import('@systemfsoftware/vitest')
+  const EdgeOf = Schema.Struct({ key: Schema.String, to: Schema.String, field: EdgeField })
+
+  it.prop(
+    '∀toManifest_NpmAlias_⊨MapsToTarget',
+    { of: [Schema.NonEmptyString], subject: toManifest },
+    (manifestOf, [alias]) => {
+      const doc = Result.getOrThrow(
+        Schema.decodeUnknownResult(ManifestDoc)({
+          name: '@f/x',
+          version: '0.0.0',
+          dependencies: { [alias]: 'npm:@f/real@^1' },
+        }),
+      )
+      const packed = manifestOf({ path: 'packages/x/package.json', doc }).packed
+      return Schema.toEquivalence(Schema.Array(EdgeOf))(packed, [{ key: alias, to: '@f/real', field: 'dependencies' }])
+    },
+  )
+}
